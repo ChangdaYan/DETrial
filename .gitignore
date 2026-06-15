@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+wandb/
+models/
+results/*
+!results/.gitkeep
+artifacts/generated_factoids/
+artifacts/ranker_rerun/
