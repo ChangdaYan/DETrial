@@ -12,8 +12,8 @@ The recommended public release pattern is:
 Publish the two rankers as separate Hugging Face model repositories:
 
 ```text
-YOUR_HF_NAMESPACE/detrial-relevance-ranker
-YOUR_HF_NAMESPACE/detrial-eligibility-ranker
+ycd373266/detrial-relevance-ranker
+ycd373266/detrial-eligibility-ranker
 ```
 
 Separate repositories keep loading simple:
@@ -21,12 +21,12 @@ Separate repositories keep loading simple:
 ```python
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-tokenizer = AutoTokenizer.from_pretrained("YOUR_HF_NAMESPACE/detrial-relevance-ranker")
+tokenizer = AutoTokenizer.from_pretrained("ycd373266/detrial-relevance-ranker")
 relevance = AutoModelForSequenceClassification.from_pretrained(
-    "YOUR_HF_NAMESPACE/detrial-relevance-ranker"
+    "ycd373266/detrial-relevance-ranker"
 )
 eligibility = AutoModelForSequenceClassification.from_pretrained(
-    "YOUR_HF_NAMESPACE/detrial-eligibility-ranker"
+    "ycd373266/detrial-eligibility-ranker"
 )
 ```
 
@@ -35,8 +35,8 @@ The DETRIAL inference script can also load these directly:
 ```bash
 torchrun --nproc_per_node=8 detrial/infer_ranker.py \
   --model-id detrial-two-binary-main \
-  --relevance-model-path YOUR_HF_NAMESPACE/detrial-relevance-ranker \
-  --eligibility-model-path YOUR_HF_NAMESPACE/detrial-eligibility-ranker \
+  --relevance-model-path ycd373266/detrial-relevance-ranker \
+  --eligibility-model-path ycd373266/detrial-eligibility-ranker \
   --allow-remote-model-download \
   --corpora sigir trec_2021 trec_2022 \
   --matching-model Qwen3-4B-2507-complete \
@@ -78,15 +78,12 @@ metrics can evaluate the cached prediction logits in `artifacts/main_predictions
 
 ## Upload Commands
 
-After creating the two Hugging Face repositories, a typical upload is:
+The upload commands for the two repositories are:
 
 ```bash
-huggingface-cli upload YOUR_HF_NAMESPACE/detrial-relevance-ranker \
+hf upload ycd373266/detrial-relevance-ranker \
   /path/to/relevance_checkpoint .
 
-huggingface-cli upload YOUR_HF_NAMESPACE/detrial-eligibility-ranker \
+hf upload ycd373266/detrial-eligibility-ranker \
   /path/to/eligibility_checkpoint .
 ```
-
-Replace `YOUR_HF_NAMESPACE` with the final Hugging Face user or organization
-name.

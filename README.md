@@ -83,8 +83,8 @@ The main DETRIAL ranker weights should be released as Hugging Face model
 repositories rather than tracked in GitHub. The recommended layout is two model
 repositories:
 
-- `YOUR_HF_NAMESPACE/detrial-relevance-ranker`
-- `YOUR_HF_NAMESPACE/detrial-eligibility-ranker`
+- `ycd373266/detrial-relevance-ranker`
+- `ycd373266/detrial-eligibility-ranker`
 
 This keeps the GitHub repository small and uses the standard model-distribution
 workflow for large Transformer checkpoints. Generated PFR/CFR factoid files are
@@ -94,9 +94,9 @@ After upload, either download the two model repositories locally:
 
 ```bash
 mkdir -p models/relevance_ranker models/eligibility_ranker
-huggingface-cli download YOUR_HF_NAMESPACE/detrial-relevance-ranker \
+huggingface-cli download ycd373266/detrial-relevance-ranker \
   --local-dir models/relevance_ranker
-huggingface-cli download YOUR_HF_NAMESPACE/detrial-eligibility-ranker \
+huggingface-cli download ycd373266/detrial-eligibility-ranker \
   --local-dir models/eligibility_ranker
 ```
 
