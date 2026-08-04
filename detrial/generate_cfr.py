@@ -1,22 +1,3 @@
-# -*- coding: utf-8 -*-
-__author__ = "qiao"
-
-"""
-Global-batch TrialGPT matching with detailed logging and one tqdm progress bar per corpus.
-
-核心逻辑：
-1. 不再按 patient 一批一批送入模型；
-2. 将整个 corpus 内所有 patient-trial pair 展平成全局 pair 队列；
-3. 对所有 pair 全局 batch 运行 inclusion 判断；
-4. 对所有 pair 全局 batch 运行 exclusion 判断；
-5. inclusion 和 exclusion 都成功的 pair 才写入 output；
-6. 每累计 save_every_pair 个成功 pair 落盘一次；
-7. 初始全量 pass 完成后，再对所有失败 pair 统一 retry；
-8. 每次 retry temperature += 0.2；
-9. retry 阶段可以使用更大的 retry_batch_size；
-10. 每个数据集显示一个所有 pending pair 的 tqdm 总进度条，total = pending_pairs * 2。
-"""
-
 import argparse
 import copy
 import json
@@ -38,16 +19,11 @@ from vllm import LLM, SamplingParams
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
 
 
-# =============================================================================
-# Logging
-# =============================================================================
-
 def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def log(msg: str):
-    # tqdm.write 避免普通 print 打乱进度条
     tqdm.write(f"[{now_str()}] {msg}")
 
 
@@ -68,10 +44,6 @@ def percent(num: int, den: int) -> str:
         return "0.00%"
     return f"{num / den * 100:.2f}%"
 
-
-# =============================================================================
-# Original prompt construction logic
-# =============================================================================
 
 def parse_criteria(criteria):
     output = ""
@@ -189,12 +161,7 @@ def get_matching_prompt(
     return prompt, user_prompt
 
 
-# =============================================================================
-# Validation helpers
-# =============================================================================
-
 def clean_json_text(text: str) -> str:
-    """清理 JSON 文本，去除 markdown 代码块、多余空白等。"""
     if not text:
         return ""
     text = re.sub(r"```(?:json)?", "", text, flags=re.IGNORECASE)
@@ -217,14 +184,6 @@ def extract_answer_content(raw_text: str) -> str:
 
 
 def validate_response_format(response_text: str, inc_exc: str, verbose: bool = False):
-    """
-    验证响应格式是否符合要求。
-
-    返回:
-        is_valid: bool
-        parsed_data: dict or None
-        error_msg: str
-    """
     try:
         cleaned = clean_json_text(response_text)
 
@@ -293,14 +252,6 @@ def validate_response_format(response_text: str, inc_exc: str, verbose: bool = F
 
 
 def axis_text_is_valid(axis_result: Any, inc_exc: str) -> bool:
-    """
-    判断 axis_result 是否是合法的 inclusion / exclusion 判断。
-
-    axis_result 可以是：
-    1. dict：已经 json.loads 后的结果；
-    2. str：模型输出的 JSON 字符串；
-    3. 其他：直接视为非法。
-    """
     if axis_result is None:
         return False
 
@@ -345,10 +296,6 @@ def preview_text(text: Any, max_len: int = 200) -> str:
     return text
 
 
-# =============================================================================
-# I/O helpers
-# =============================================================================
-
 def atomic_save_json(obj: Any, path: str):
     tmp_path = path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
@@ -374,10 +321,6 @@ def build_failed_path(output_path: str) -> str:
     return output_path + ".failed_pairs.jsonl"
 
 
-# =============================================================================
-# Data preparation
-# =============================================================================
-
 def build_patient_text(raw_patient: str) -> str:
     sents = sent_tokenize(raw_patient)
     sents.append(
@@ -388,10 +331,6 @@ def build_patient_text(raw_patient: str) -> str:
 
 
 def get_trials_from_instance(instance: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """
-    保持原始逻辑：instance["0"] + instance["1"] + instance["2"]。
-    同时按 NCTID 去重，避免同一个 patient 下重复 trial 重复生成、保存时互相覆盖。
-    """
     trials = instance.get("0", []) + instance.get("1", []) + instance.get("2", [])
 
     seen = set()
@@ -548,10 +487,6 @@ def build_pair_inputs(
     return all_pairs
 
 
-# =============================================================================
-# Generation
-# =============================================================================
-
 def batched_generate(
     llm,
     inputs,
@@ -560,10 +495,6 @@ def batched_generate(
     stage_name: str = "",
     corpus_pbar=None,
 ):
-    """
-    按批次调用 vLLM 生成，返回与 inputs 等长的 outputs 列表。
-    corpus_pbar 用于更新当前数据集所有 pending pair 的总进度。
-    """
     all_outputs = []
     total = len(inputs)
     total_batches = (total - 1) // batch_size + 1 if total > 0 else 0
@@ -633,15 +564,6 @@ def batched_generate(
 
 
 def parse_outputs(outputs, inc_exc, print_fail_examples: int = 20):
-    """
-    从 vLLM outputs 中提取并验证 answer_content。
-
-    返回:
-        results        : list[str]，每条对应 answer_content；失败则为空字符串
-        failed_indices : list[int]，未通过验证的局部下标
-        error_msgs     : list[str]，错误信息
-        error_counter  : dict[str, int]，错误类型计数
-    """
     results = []
     failed_indices = []
     error_msgs = []
@@ -700,17 +622,6 @@ def generate_axis_for_pairs(
     pass_name: str,
     corpus_pbar=None,
 ):
-    """
-    对 pairs 中的某个轴全局 batch 生成。
-
-    axis_name:
-        "inclusion" or "exclusion"
-
-    注意：
-    - 如果某 pair 的该 axis 本来已经有合法结果，本次生成失败时不会覆盖旧合法结果；
-    - 本函数只更新 pair 内部的 axis_result 和 last_axis_error；
-    - 是否写入 output 由 collect_success_and_failed_pairs 负责。
-    """
     assert axis_name in {"inclusion", "exclusion"}
 
     if not pairs:
@@ -764,7 +675,6 @@ def generate_axis_for_pairs(
             failed_count += 1
             pair[error_key] = local_error_map.get(idx, "Unknown error")
 
-            # 如果该 axis 之前已经合法，不覆盖。
             if axis_text_is_valid(pair.get(result_key), axis_name):
                 preserved_valid_count += 1
             else:
@@ -796,10 +706,6 @@ def generate_axis_for_pairs(
     }
 
 
-# =============================================================================
-# Collect/save success and failed pairs
-# =============================================================================
-
 def collect_success_and_failed_pairs(
     pairs: List[Dict[str, Any]],
     output: Dict[str, Any],
@@ -810,11 +716,6 @@ def collect_success_and_failed_pairs(
     pass_name: str,
     print_every_collect: int = 1000,
 ) -> Tuple[List[Dict[str, Any]], int, int, Dict[str, int]]:
-    """
-    检查 pair 是否 inclusion/exclusion 都成功。
-    成功 pair 写入 output；失败 pair 留待下一轮 retry。
-    每累计 save_every_pair 个成功 pair 落盘一次。
-    """
     failed_pairs = []
 
     pass_success = 0
@@ -940,10 +841,6 @@ def make_retry_sampling_params(sampling_params, retry: int):
     return retry_sampling_params
 
 
-# =============================================================================
-# Main corpus logic
-# =============================================================================
-
 def run_global_matching_for_corpus(
     corpus: str,
     dataset_dir: str,
@@ -1002,9 +899,6 @@ def run_global_matching_for_corpus(
     total_new_success = 0
     initial_pending = len(pairs)
 
-    # -------------------------------------------------------------------------
-    # Initial full pass
-    # -------------------------------------------------------------------------
     log(
         f"[Initial Pass Start] corpus={corpus}, "
         f"pending_pairs={len(pairs)}, "
@@ -1062,9 +956,6 @@ def run_global_matching_for_corpus(
         f"exclusion_failed={exclusion_stats['failed']}"
     )
 
-    # -------------------------------------------------------------------------
-    # Retry passes
-    # -------------------------------------------------------------------------
     for retry in range(1, max_retries + 1):
         if not failed_pairs:
             log(f"[Retry Skip] corpus={corpus}, all pairs succeeded before retry={retry}.")
@@ -1129,7 +1020,6 @@ def run_global_matching_for_corpus(
             f"elapsed={format_seconds(retry_elapsed)}"
         )
 
-    # 最后无论是否达到 save_every_pair，都保存一次。
     atomic_save_json(output, output_path)
     log(f"[Final Save] Saved final output to: {output_path}")
 
@@ -1141,7 +1031,6 @@ def run_global_matching_for_corpus(
             f"failed_ratio_vs_initial_pending={percent(len(failed_pairs), initial_pending)}"
         )
     else:
-        # 清理旧 failed 文件，避免误读。
         if os.path.exists(failed_path):
             os.remove(failed_path)
             log(f"[Failed Clean] Removed stale failed file: {failed_path}")
@@ -1158,10 +1047,6 @@ def run_global_matching_for_corpus(
     )
     log("=" * 100)
 
-
-# =============================================================================
-# CLI
-# =============================================================================
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -1187,7 +1072,7 @@ def parse_args():
         "--save-every-pair",
         type=int,
         default=100,
-        help="每累计多少个成功 pair 保存一次。",
+        help="Save after this many successful pairs.",
     )
     parser.add_argument(
         "--max-retries",
@@ -1198,7 +1083,7 @@ def parse_args():
         "--retry-batch-size",
         type=int,
         default=None,
-        help="失败 pair 重试时的 batch size。默认 global_batch_size * 2。",
+        help="Batch size for retry passes.",
     )
     parser.add_argument(
         "--max-model-len",
@@ -1219,18 +1104,18 @@ def parse_args():
         "--print-every-patient",
         type=int,
         default=10,
-        help="构造全局 pair 队列时，每多少个 patient 打印一次状态。",
+        help="Patient interval for queue-construction status output.",
     )
     parser.add_argument(
         "--print-every-collect",
         type=int,
         default=1000,
-        help="collect 成功/失败 pair 时，每多少个 pair 打印一次状态。",
+        help="Pair interval for collection status output.",
     )
     parser.add_argument(
         "--disable-log-stats",
         action="store_true",
-        help="传给 vLLM 的 disable_log_stats。",
+        help="Pass disable_log_stats to vLLM.",
     )
 
     return parser.parse_args()

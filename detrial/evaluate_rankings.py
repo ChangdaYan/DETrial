@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Evaluate DETRIAL two-ranker prediction files.
-
-The ranking score is:
-
-    score = relevance_logit + gamma * eligibility_logit
-
-where gamma defaults to 2. This is the only fusion rule used by the public
-evaluation script.
-"""
 
 from __future__ import annotations
 

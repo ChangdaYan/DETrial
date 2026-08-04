@@ -1,5 +1,3 @@
-"""Train the two DETRIAL binary rankers."""
-
 import os
 import random
 import argparse

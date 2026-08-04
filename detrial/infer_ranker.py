@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Run DETRIAL's main two-ranker inference pipeline.
-
-The public release keeps only the main input setting: original patient/trial
-text plus both PFR and CFR auxiliary evidence.
-"""
 
 from __future__ import annotations
 
@@ -22,7 +17,7 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 try:
     from .ranker_inputs import TrialDataset, collate_fn, run_inference_two_models
-except ImportError:  # Allows `python detrial/infer_ranker.py`.
+except ImportError:
     from ranker_inputs import TrialDataset, collate_fn, run_inference_two_models
 
 
@@ -140,28 +135,21 @@ def infer_corpus(args, tokenizer, model_relevance, model_eligibility, corpus: st
     with shard_path.open("w", encoding="utf-8") as f:
         progress = tqdm(loader, desc=f"[rank {rank}] {corpus}", disable=not is_main)
         for patient_ids, trial_ids, encoded_relevance, encoded_eligibility in progress:
-            labels, scores, debug_infos, score_strings = run_inference_two_models(
+            relevance_logits, eligibility_logits = run_inference_two_models(
                 model_relevance=model_relevance,
                 model_eligibility=model_eligibility,
                 encoded_relevance=encoded_relevance,
                 encoded_eligibility=encoded_eligibility,
                 device=device,
-                gamma=args.gamma,
             )
-            for pid, trial_id, label, score, debug, score_string in zip(
-                patient_ids, trial_ids, labels, scores, debug_infos, score_strings
+            for pid, trial_id, relevance_logit, eligibility_logit in zip(
+                patient_ids, trial_ids, relevance_logits, eligibility_logits
             ):
                 record = {
                     "patient_id": pid,
                     "trial_id": trial_id,
-                    "answer": label,
-                    "score": score,
-                    "str_score": score_string,
-                    "relevance_logit": debug["relevance_logit"],
-                    "eligibility_logit": debug["eligibility_logit"],
-                    "relevance_prob": debug["relevance_prob"],
-                    "eligibility_prob": debug["eligibility_prob"],
-                    "raw_ranking_score": debug["raw_ranking_score"],
+                    "relevance_logit": relevance_logit,
+                    "eligibility_logit": eligibility_logit,
                 }
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
                 written += 1
@@ -188,7 +176,10 @@ def infer_corpus(args, tokenizer, model_relevance, model_eligibility, corpus: st
         for patient_id, trial_records in merged.items():
             sorted_items = sorted(
                 trial_records.items(),
-                key=lambda item: -float(item[1]["raw_ranking_score"]),
+                key=lambda item: -(
+                    float(item[1]["relevance_logit"])
+                    + args.gamma * float(item[1]["eligibility_logit"])
+                ),
             )
             output[patient_id] = {trial_id: record for trial_id, record in sorted_items}
 
@@ -203,11 +194,6 @@ def main() -> None:
     parser.add_argument("--model-id", default="detrial-two-binary-main")
     parser.add_argument("--relevance-model-path", type=Path, required=True)
     parser.add_argument("--eligibility-model-path", type=Path, required=True)
-    parser.add_argument(
-        "--allow-remote-model-download",
-        action="store_true",
-        help="Allow Transformers to download model weights from Hugging Face model repositories.",
-    )
     parser.add_argument("--corpora", nargs="+", default=CORPORA)
     parser.add_argument("--data-root", type=Path, default=REPO_ROOT / "dataset")
     parser.add_argument("--matching-model", default="Qwen3-4B-2507-complete")
@@ -235,11 +221,10 @@ def main() -> None:
     if is_main:
         print(f"DETRIAL ranker inference: world_size={world_size}, device={device}", flush=True)
 
-    local_files_only = not args.allow_remote_model_download
     tokenizer = AutoTokenizer.from_pretrained(
         str(args.relevance_model_path),
         use_fast=True,
-        local_files_only=local_files_only,
+        local_files_only=True,
     )
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -249,7 +234,7 @@ def main() -> None:
         num_labels=1,
         torch_dtype=torch.bfloat16,
         low_cpu_mem_usage=True,
-        local_files_only=local_files_only,
+        local_files_only=True,
     ).to(device)
     model_relevance.config.pad_token_id = tokenizer.pad_token_id
     model_relevance.eval()
@@ -259,7 +244,7 @@ def main() -> None:
         num_labels=1,
         torch_dtype=torch.bfloat16,
         low_cpu_mem_usage=True,
-        local_files_only=local_files_only,
+        local_files_only=True,
     ).to(device)
     model_eligibility.config.pad_token_id = tokenizer.pad_token_id
     model_eligibility.eval()

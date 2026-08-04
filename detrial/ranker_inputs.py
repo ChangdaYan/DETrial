@@ -1,10 +1,3 @@
-"""Input construction and scoring helpers for the main DETRIAL ranker.
-
-The ranker input combines original patient/trial text with both generated
-evidence blocks: patient-status factoids (PFR) and criterion-logic factoids
-(CFR). The ranking score is relevance_logit + gamma * eligibility_logit.
-"""
-
 from __future__ import annotations
 
 import re
@@ -15,7 +8,7 @@ from torch.utils.data import Dataset
 
 try:
     from nltk.tokenize import sent_tokenize
-except Exception:  # pragma: no cover - only used if nltk is unavailable.
+except Exception:
     sent_tokenize = None
 
 
@@ -262,16 +255,7 @@ def forward_binary(model, encoded, device):
     encoded = {key: value.to(device) for key, value in encoded.items()}
     with torch.no_grad():
         logits = model(**encoded).logits.squeeze(-1)
-        probs = torch.sigmoid(logits)
-    return logits, probs
-
-
-def readable_label(relevance_prob: float, eligibility_prob: float) -> str:
-    if eligibility_prob >= 0.5:
-        return "ELIGIBLE"
-    if relevance_prob >= 0.5:
-        return "EXCLUDED"
-    return "IRRELEVANT"
+    return logits
 
 
 def run_inference_two_models(
@@ -280,32 +264,10 @@ def run_inference_two_models(
     encoded_relevance,
     encoded_eligibility,
     device,
-    gamma: float = 2.0,
 ):
-    relevance_logits, relevance_probs = forward_binary(model_relevance, encoded_relevance, device)
-    eligibility_logits, eligibility_probs = forward_binary(model_eligibility, encoded_eligibility, device)
-    ranking_scores = relevance_logits + gamma * eligibility_logits
+    relevance_logits = forward_binary(model_relevance, encoded_relevance, device)
+    eligibility_logits = forward_binary(model_eligibility, encoded_eligibility, device)
 
     rel_logits = relevance_logits.detach().float().cpu().tolist()
     eli_logits = eligibility_logits.detach().float().cpu().tolist()
-    rel_probs = relevance_probs.detach().float().cpu().tolist()
-    eli_probs = eligibility_probs.detach().float().cpu().tolist()
-    raw_scores = ranking_scores.detach().float().cpu().tolist()
-    labels = [readable_label(rp, ep) for rp, ep in zip(rel_probs, eli_probs)]
-
-    debug_info = []
-    for rel_logit, eli_logit, rel_prob, eli_prob, raw_score in zip(
-        rel_logits, eli_logits, rel_probs, eli_probs, raw_scores
-    ):
-        debug_info.append(
-            {
-                "relevance_logit": rel_logit,
-                "eligibility_logit": eli_logit,
-                "relevance_prob": rel_prob,
-                "eligibility_prob": eli_prob,
-                "raw_ranking_score": raw_score,
-            }
-        )
-
-    score_strings = [f"{score:.6g}" for score in raw_scores]
-    return labels, raw_scores, debug_info, score_strings
+    return rel_logits, eli_logits

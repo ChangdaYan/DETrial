@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Generate patient-status factoids for DETRIAL."""
 
 from __future__ import annotations
 
