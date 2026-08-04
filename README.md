@@ -46,9 +46,7 @@ average: NDCG@10=0.7833, P@10=0.7145, gamma=2
 
 ## Pipeline Scripts
 
-`generate_pfr.py` and `generate_cfr.py` generate the two auxiliary factoid representations from the fixed retrieved patient-trial candidates. `train_ranker.py` trains either the one-logit relevance ranker or the one-logit eligibility ranker with binary cross-entropy. `infer_ranker.py` applies local relevance and eligibility ranker directories to PFR/CFR-enhanced inputs. Command-line options are documented through each script's `--help` interface.
-
-Model checkpoints and generated factoid caches are not distributed in this review repository. The cached logits are included so that the main ranking metrics can be checked without model weights or factoid generation.
+`generate_pfr.py` and `generate_cfr.py` generate the two auxiliary factoid representations from the fixed retrieved patient-trial candidates. `train_ranker.py` trains either the one-logit relevance ranker or the one-logit eligibility ranker with binary cross-entropy. `infer_ranker.py` applies local relevance and eligibility ranker directories to PFR/CFR-enhanced inputs. 
 
 ## Data
 
